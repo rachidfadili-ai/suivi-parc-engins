@@ -67,11 +67,12 @@ _GABARIT = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Suivi de parc engins - Tableau de bord</title>
 <style>
-:root{--fond:#0e1424;--carte:#17203a;--encre:#e8edf7;--doux:#9aa7c2;--ligne:#263156;
+:root{color-scheme:dark;--fond:#0e1424;--carte:#17203a;--encre:#e8edf7;--doux:#9aa7c2;--ligne:#263156;
 --accent:#4f8cff;--ok:#22c55e;--info:#38bdf8;--warn:#f59e0b;--bad:#ef4444;--sb:#38bdf8;--e:#facc15;--f:#64748b}
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:"Segoe UI",system-ui,-apple-system,sans-serif;background:var(--fond);color:var(--encre);padding:18px}
 header{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px;margin-bottom:14px}
+.kicker{flex-basis:100%;font-size:12px;font-weight:700;letter-spacing:2.5px;color:var(--accent);text-transform:uppercase}
 h1{font-size:20px}
 .sous{color:var(--doux);font-size:13px}
 .badge-demo{background:#fef3c7;color:#92400e;border:1px solid #fcd34d;border-radius:6px;padding:2px 8px;font-size:12px;font-weight:600}
@@ -94,7 +95,10 @@ thead th{background:#eef2f9;font-weight:600}
 .legende{display:flex;flex-wrap:wrap;gap:8px;font-size:11px;color:var(--doux);margin:6px 0 10px}
 .legende span{display:inline-flex;align-items:center;gap:4px}
 .pastille{width:12px;height:12px;border-radius:3px;display:inline-block}
-select{padding:5px 8px;border:1px solid var(--ligne);border-radius:6px;font-size:13px;background:#fff}
+select{padding:5px 8px;border:1px solid var(--ligne);border-radius:6px;font-size:13px;background:#0e1424;color:#e8edf7}
+select option{background:#0e1424;color:#e8edf7}
+.filtres input{background:#0e1424;color:#e8edf7}
+.filtres input::placeholder{color:#7d8bb0}
 .ligne-anomalie td{text-align:left}
 .gA_VERIFIER{color:var(--warn);font-weight:600}
 .gINVALIDE{color:var(--bad);font-weight:600}
@@ -138,7 +142,7 @@ thead th{background:#1f2a4a;color:#dbe4f5}
 th,td{border-color:#263156}
 .codecol{background:#1a2440;color:#e8edf7}
 .ev{background:#232f52;color:#41508a}
-select,.filtres input{background:#0e1424;color:#e8edf7;border-color:#31406b}
+select,.filtres input,select option{background:#0e1424;color:#e8edf7;border-color:#31406b}
 .pager button{background:#0e1424;color:#e8edf7;border-color:#31406b}
 .bar:hover,.bar.actif{background:#2f6bff}
 .bars{border-color:#31406b}
@@ -146,6 +150,7 @@ select,.filtres input{background:#0e1424;color:#e8edf7;border-color:#31406b}
 </head>
 <body>
 <header>
+  <div class="kicker">Projet personnel de Rachid Fadili</div>
   <h1>Suivi de parc engins</h1>
   <span class="sous" id="periode"></span>
   <span class="badge-demo" id="demo" style="display:none">JEU DE DONNEES GENERE</span>
@@ -232,7 +237,7 @@ function navHtml(nom, page, total) {
 }
 var COUL = {"1":"#16a34a","2":"#0284c7","P":"#dc2626","E":"#eab308","SB":"#3DA5D9","F":"#94a3b8","A":"#8b5cf6","D":"#6d28d9","CP":"#111827"};
 
-document.getElementById("periode").textContent =
+if (!M.demo) document.getElementById("periode").textContent =
   (M.chantier ? M.chantier + " - " : "") + (M.periode || "") +
   (M.source ? " (source : " + M.source + ")" : "");
 if (M.demo) document.getElementById("demo").style.display = "";
