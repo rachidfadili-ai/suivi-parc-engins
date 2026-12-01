@@ -251,6 +251,60 @@ def suivi_vidanges(vidanges, resultats, config):
     return lignes, avertissements
 
 
+def journal_pannes(pannes, resultats):
+    """Journal des pannes pour le tableau de bord : une ligne par panne,
+    avec les jours d'immobilisation calcules automatiquement.
+
+    - remise_en_marche remplie : panne fermee, jours = remise - panne.
+    - remise vide : immobilisation EN COURS, jours = reference - panne,
+      la reference etant la derniere date de pointage (jamais devinee).
+    - lignes incoherentes (duree negative, code/type manquant) : visibles
+      mais marquees, comme dans la synthese.
+    """
+    from datetime import date as _date
+
+    def _parse(d):
+        try:
+            a, m, j = d.split("-")
+            return _date(int(a), int(m), int(j))
+        except (ValueError, AttributeError):
+            return None
+
+    refs = [d for d in (_parse(r["date"]) for r in resultats) if d]
+    ref = max(refs) if refs else _date.today()
+    journal = []
+    for p in pannes:
+        d_panne = _parse((p.get("date") or "").strip())
+        d_remise = _parse((p.get("remise_en_marche") or "").strip())
+        brut = (p.get("duree_arret_h") or "").strip()
+        try:
+            duree = float(brut)
+            valide = duree >= 0
+        except ValueError:
+            duree, valide = None, False
+        if not (p.get("code_engin") or "").strip() or not (p.get("type_panne") or "").strip():
+            valide = False
+        jours = None
+        en_cours = False
+        if d_panne:
+            fin = d_remise or ref
+            jours = max((fin - d_panne).days, 0)
+            en_cours = d_remise is None and valide
+        journal.append({
+            "date": (p.get("date") or "").strip(),
+            "code_engin": (p.get("code_engin") or "").strip(),
+            "type_panne": (p.get("type_panne") or "").strip(),
+            "description": (p.get("description") or "").strip(),
+            "duree_arret_h": duree,
+            "ot": (p.get("ot") or "").strip(),
+            "remise_en_marche": (p.get("remise_en_marche") or "").strip(),
+            "jours_immo": jours,
+            "en_cours": en_cours,
+            "valide": valide,
+        })
+    return journal
+
+
 def synthese_pannes(pannes):
     """Frequence des pannes par engin et par type, plus duree d'arret.
 
@@ -363,7 +417,8 @@ def _modele_depuis_csv(resultats, config):
                 affectation = r["chantier"]
                 break
         engins.append({
-            "code": code, "societe": "", "affectation": affectation, "capacite": "",
+            "code": code, "societe": cfg_engins.get(code, {}).get("societe", ""),
+            "affectation": affectation, "capacite": "",
             "type_compteur": type_compteur, "unite_inconnue": unite_inconnue,
             "jours": e["jours"], "total_heures": round(e["total"], 1) if type_compteur == "h" else 0,
             "total_km": round(e["total"], 1) if type_compteur == "km" else 0,
@@ -473,6 +528,8 @@ def main():
     pointages = lire_csv(data / "pointage.csv")
     pannes = lire_csv(data / "pannes.csv")
     vidanges = lire_csv(data / "vidanges.csv")
+    chg_path = data / "changements.csv"
+    changements = lire_csv(chg_path) if chg_path.exists() else []
     with open(data / "config.json", encoding="utf-8") as f:
         config = json.load(f)
 
@@ -535,8 +592,15 @@ def main():
 
     from dashboard import generer_dashboard
     analyse_demo = _modele_depuis_csv(resultats, config)
+    journal = journal_pannes(pannes, resultats)
+    n_cours = sum(1 for p in journal if p["en_cours"])
     generer_dashboard(analyse_demo, sortie / "dashboard.html",
-                      vidanges=vid, pannes=pannes_detail, demo=True)
+                      vidanges=vid, pannes=pannes_detail,
+                      pannes_journal=journal, changements=changements,
+                      demo=True)
+    print(f"{n_cours} immobilisation(s) en cours sur {len(journal)} pannes au journal")
+    if changements:
+        print(f"{len(changements)} changement(s) de compteur au registre")
     print(f"Tableau de bord : {sortie / 'dashboard.html'}")
 
 
