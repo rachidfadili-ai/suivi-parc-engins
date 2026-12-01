@@ -17,7 +17,8 @@ _MOIS = ["", "janvier", "fevrier", "mars", "avril", "mai", "juin",
          "juillet", "aout", "septembre", "octobre", "novembre", "decembre"]
 
 
-def _modele(analyse, vidanges=None, pannes=None, demo=False):
+def _modele(analyse, vidanges=None, pannes=None, demo=False,
+            pannes_journal=None, changements=None):
     s_engins = []
     for e in analyse["engins"]:
         jours = []
@@ -46,12 +47,16 @@ def _modele(analyse, vidanges=None, pannes=None, demo=False):
         "anomalies": analyse.get("anomalies", []),
         "vidanges": vidanges,
         "pannes": pannes,
+        "pannesJournal": pannes_journal,
+        "changements": changements,
     }
 
 
-def generer_dashboard(analyse, chemin_sortie, vidanges=None, pannes=None, demo=False):
+def generer_dashboard(analyse, chemin_sortie, vidanges=None, pannes=None,
+                      demo=False, pannes_journal=None, changements=None):
     from pointage_import import synthese
-    modele = _modele(analyse, vidanges, pannes, demo)
+    modele = _modele(analyse, vidanges, pannes, demo,
+                     pannes_journal, changements)
     kpis = synthese(analyse)
     donnees = json.dumps({"m": modele, "k": kpis}, ensure_ascii=False)
     page = _GABARIT.replace("__DONNEES__", donnees)
@@ -135,6 +140,21 @@ select option{background:#0e1424;color:#e8edf7}
 .pager{display:flex;gap:8px;align-items:center;margin-top:8px;font-size:12px;color:var(--doux)}
 .pager button{padding:3px 10px;border:1px solid var(--ligne);border-radius:6px;background:#fff;cursor:pointer;font-size:12px}
 .pager button:disabled{opacity:.4;cursor:default}
+.bdg{display:inline-block;padding:1px 7px;border-radius:5px;font-size:10px;font-weight:700;letter-spacing:.4px}
+.bCours{background:#7f1d1d;color:#fecaca;border:1px solid var(--bad)}
+.bOk{background:#14532d;color:#86efac;border:1px solid var(--ok)}
+.bAtt{background:#713f12;color:#fde68a;border:1px solid var(--warn)}
+.bVert{background:#14532d;color:#86efac;border:1px solid var(--ok)}
+.bOrange{background:#78350f;color:#fcd34d;border:1px solid var(--warn)}
+.bRouge{background:#7f1d1d;color:#fecaca;border:1px solid var(--bad)}
+.bAmbre{background:#713f12;color:#fde68a;border:1px solid var(--warn)}
+.colsta{font-size:11px;color:var(--doux)}
+.fiche{position:fixed;right:18px;bottom:18px;z-index:5;background:#111a30;border:1px solid var(--accent);border-radius:12px;padding:14px 16px;min-width:230px;box-shadow:0 10px 34px rgba(2,6,23,.65)}
+.fiche h3{font-size:14px;margin-bottom:6px;color:#fff}
+.fiche .fl{display:flex;justify-content:space-between;gap:14px;font-size:12px;padding:2px 0;color:var(--doux)}
+.fiche .fl b{color:var(--encre)}
+.fiche .fermer{position:absolute;top:6px;right:10px;background:none;border:none;color:var(--doux);font-size:15px;cursor:pointer}
+.fiche .fmotif{margin-top:6px;font-size:11px;color:var(--warn)}
 
 /* theme sombre + bandeau engins (SVG embarque, aucun fichier externe) */
 body{padding:0}
@@ -189,11 +209,13 @@ select,.filtres input,select option{background:#0e1424;color:#e8edf7;border-colo
     <input id="fCode" type="search" placeholder="Rechercher un engin (code)...">
     <select id="fType"><option value="">Tous compteurs</option><option value="h">Compteurs horaires</option><option value="km">Compteurs kilometres</option><option value="inc">Unite a confirmer</option></select>
     <select id="fChantier"><option value="">Tous chantiers</option></select>
+    <select id="fSoc" style="display:none"><option value="">Tous proprietaires</option></select>
     <select id="fAlerte"><option value="">Tous</option><option value="sig">Avec signalements</option><option value="saut">Avec sauts de compteur</option><option value="noprev">Sans estimation fiable</option></select>
     <span class="compte" id="fCompte"></span>
   </div>
   <div id="grille"></div>
-  <div class="note">Survoler une cellule : compteur, heures calculees et motif de signalement. Les heures = compteur du jour - compteur du jour precedent.</div>
+  <div class="note">Cliquer une cellule : fiche du jour (date, engin, etat, compteur). Survoler : compteur, heures calculees et motif de signalement. Les heures = compteur du jour - compteur du jour precedent.</div>
+  <div id="ficheJour" style="display:none"></div>
 </div>
 
 <div class="section">
@@ -236,6 +258,25 @@ select,.filtres input,select option{background:#0e1424;color:#e8edf7;border-colo
   <div id="pannes"></div>
 </div>
 
+<div class="section" id="secImmo" style="display:none">
+  <h2>Journal des pannes et immobilisations</h2>
+  <div class="legende">
+    <span><span class="bdg bCours">EN COURS</span> immobilisation en cours, le compteur de jours tourne encore</span>
+    <span><span class="bdg bOk">terminee</span> remise en marche renseignee</span>
+    <span><span class="bdg bAmbre">a revoir</span> ligne incoherente, exclue des totaux</span>
+  </div>
+  <div class="compte" id="immoKpi"></div>
+  <div id="journal"></div>
+  <div class="note">Les jours d'immobilisation se calculent tout seuls : date de remise en marche - date de panne ;
+  sans remise en marche, la panne est EN COURS et les jours courent jusqu'a la derniere date pointee.</div>
+</div>
+
+<div class="section" id="secChg" style="display:none">
+  <h2>Changements de compteur</h2>
+  <div id="chg"></div>
+  <div class="note">Un compteur remplace repart souvent a zero : c'est ce qui explique un compteur qui "recule" ou un saut dans la grille.</div>
+</div>
+
 <script>
 var D = __DONNEES__;
 var M = D.m, K = D.k;
@@ -263,6 +304,15 @@ var kpis = [
   [K.nb_pannes_jours, "jours en panne (P)"],
   [K.nb_anomalies, "signalements a revoir"]
 ];
+// Taux parc : utilisation (jours travailles) et disponibilite (hors panne)
+var RE = K.repartition_etats || {};
+var jTot = 0;
+for (var kE in RE) jTot += RE[kE];
+if (jTot) {
+  var jTrav = (RE["1"] || 0) + (RE["2"] || 0);
+  kpis.push([Math.round(jTrav / jTot * 100) + " %", "utilisation (jours 1/2 sur jours pointes)"]);
+  kpis.push([Math.round((jTot - (RE["P"] || 0)) / jTot * 100) + " %", "disponibilite (hors panne)"]);
+}
 if (K.engins_unite_inconnue && K.engins_unite_inconnue.length)
   kpis.push([K.engins_unite_inconnue.length, "unite(s) a confirmer"]);
 document.getElementById("kpis").innerHTML = kpis.map(function(k){
@@ -276,12 +326,14 @@ function enginsFiltres(){
   var q = document.getElementById("fCode").value.trim().toLowerCase();
   var t = document.getElementById("fType").value;
   var c = document.getElementById("fChantier").value;
+  var s = document.getElementById("fSoc").value;
   var a = document.getElementById("fAlerte").value;
   return M.engins.filter(function(e){
     if (q && e.code.toLowerCase().indexOf(q) < 0) return false;
     if (t === "inc") { if (!e.uniteInconnue) return false; }
     else if (t && (e.uniteInconnue || e.type !== t)) return false;
     if (c && e.affectation !== c) return false;
+    if (s && e.societe !== s) return false;
     if (a === "sig" && !e.jours.some(function(j){ return j.st !== "OK"; })) return false;
     if (a === "saut" && !e.sauts.length) return false;
     if (a === "noprev" && e.prev && e.prev.estimation != null) return false;
@@ -293,9 +345,11 @@ function enginsFiltres(){
 var maxJ = 0;
 M.engins.forEach(function(e){ e.jours.forEach(function(j){ if (j.j > maxJ) maxJ = j.j; }); });
 function dessinerGrille(liste){
+var colsEtat = ["1","2","P","E","SB","F"];
 var html = "<table><thead><tr><th class='codecol'>Engin</th>";
 for (var d = 1; d <= maxJ; d++) html += "<th>" + d + "</th>";
-html += "<th>Total</th></tr></thead><tbody>";
+colsEtat.forEach(function(k){ html += "<th>" + k + "</th>"; });
+html += "<th>J</th><th>%util</th><th>Total</th></tr></thead><tbody>";
 liste.forEach(function(e){
   var parJ = {}; e.jours.forEach(function(j){ parJ[j.j] = j; });
   html += "<tr><td class='codecol'>" + e.code + "</td>";
@@ -310,8 +364,18 @@ liste.forEach(function(e){
       (j.cpt != null ? " | compteur " + j.cpt : "") +
       (j.h != null ? " | " + j.h + unite : "") +
       (j.motif ? "\\n" + j.motif : "");
-    html += "<td><span class='" + cls + "' title='" + tip.replace(/'/g,"&#39;") + "'>" + j.etat + "</span></td>";
+    html += "<td><span class='" + cls + " fcell' style='cursor:pointer' data-c='" + e.code.replace(/'/g,"&#39;") + "' data-d='" + d + "' title='" + tip.replace(/'/g,"&#39;") + "'>" + j.etat + "</span></td>";
   }
+  var jPt = 0;
+  colsEtat.forEach(function(k){ jPt += e.etats[k] || 0; });
+  colsEtat.forEach(function(k){
+    var n = e.etats[k] || 0;
+    html += "<td class='colsta'>" + (n || "") + "</td>";
+  });
+  var totJ = 0;
+  for (var k2 in e.etats) totJ += e.etats[k2];
+  html += "<td class='colsta'><b>" + totJ + "</b></td>";
+  html += "<td class='colsta'>" + (totJ ? Math.round(jPt / totJ * 100) + "%" : "") + "</td>";
   html += "<td><b>" + (e.uniteInconnue ? "<span class='gA_VERIFIER'>a confirmer</span>" : (e.type === "km" ? e.totalKm + " km" : e.totalH)) + "</b></td></tr>";
 });
 html += "</tbody></table>";
@@ -333,6 +397,32 @@ function rendreGrille(){
 window.navGrille = function(d){ pageGrille.n += d; rendreGrille(); };
 rendreGrille();
 
+// Fiche du jour : clic sur une cellule de la grille
+var NOMS_ETAT = {"1":"1 poste","2":"2 postes","P":"Panne","E":"Entrepose","SB":"Stand-by","F":"Ferie","A":"Arrivee","D":"Depart","CP":"Compteur en panne"};
+window.voirCell = function(code, d){
+  var e = M.engins.filter(function(x){ return x.code === code; })[0];
+  if (!e) return;
+  var j = null;
+  e.jours.forEach(function(x){ if (x.j === d) j = x; });
+  if (!j) return;
+  var unite = e.type === "km" ? "km" : "h";
+  var f = document.getElementById("ficheJour");
+  var html = "<div class='fiche'><button class='fermer'>&times;</button>" +
+    "<h3>" + e.code + " - " + (d < 10 ? "0" : "") + d + " " + (M.periode || "") + "</h3>" +
+    "<div class='fl'><span>Etat</span><b>" + j.etat + " (" + (NOMS_ETAT[j.etat] || j.etat) + ")</b></div>";
+  if (j.cpt != null) html += "<div class='fl'><span>Compteur</span><b>" + j.cpt + " " + unite + "</b></div>";
+  if (j.h != null) html += "<div class='fl'><span>" + (e.type === "km" ? "Km du jour" : "Heures du jour") + "</span><b>" + j.h + " " + unite + "</b></div>";
+  if (j.st && j.st !== "OK") html += "<div class='fmotif'>[" + j.st + "] " + (j.motif || "") + "</div>";
+  html += "</div>";
+  f.innerHTML = html;
+  f.style.display = "";
+  f.querySelector(".fermer").onclick = function(){ f.style.display = "none"; };
+};
+document.getElementById("grille").addEventListener("click", function(ev){
+  var s = ev.target.closest ? ev.target.closest(".fcell") : null;
+  if (s) voirCell(s.getAttribute("data-c"), parseInt(s.getAttribute("data-d"), 10));
+});
+
 // Branchement des filtres : grille + repartition + liste du graphique
 if (M.engins.length >= seuilFiltres) {
   document.getElementById("filtres").style.display = "";
@@ -342,6 +432,15 @@ if (M.engins.length >= seuilFiltres) {
     var o = document.createElement("option"); o.value = c; o.textContent = c;
     document.getElementById("fChantier").appendChild(o);
   });
+  var socs = [];
+  M.engins.forEach(function(e){ if (e.societe && socs.indexOf(e.societe) < 0) socs.push(e.societe); });
+  if (socs.length >= 2) {
+    document.getElementById("fSoc").style.display = "";
+    socs.sort().forEach(function(s){
+      var o = document.createElement("option"); o.value = s; o.textContent = s;
+      document.getElementById("fSoc").appendChild(o);
+    });
+  }
   function appliquerFiltres(){
     pageGrille.n = 0; pageRep.n = 0;
     var liste = rendreGrille();
@@ -350,7 +449,7 @@ if (M.engins.length >= seuilFiltres) {
     document.getElementById("fCompte").textContent = liste.length + " / " + M.engins.length +
       " engins affiches (les indicateurs du haut restent le parc complet)";
   }
-  ["fCode","fType","fChantier","fAlerte"].forEach(function(id){
+  ["fCode","fType","fChantier","fSoc","fAlerte"].forEach(function(id){
     document.getElementById(id).addEventListener("input", appliquerFiltres);
     document.getElementById(id).addEventListener("change", appliquerFiltres);
   });
@@ -475,8 +574,10 @@ if (M.vidanges && M.vidanges.length) {
   document.getElementById("secVid").style.display = "";
   var lignesVid = M.vidanges.map(function(v){
     var uv = v.unite || "h";
+    var clsV = {"OK": "bVert", "BIENTOT": "bOrange", "EN_RETARD": "bRouge"}[v.statut] || "bAmbre";
     return "<tr><td>" + v.code_engin + "</td><td>" + v.compteur_actuel + " " + uv + "</td><td>" + v.derniere_vidange +
-      "</td><td>" + v.intervalle_h + " " + uv + "</td><td>" + v.heures_restantes + " " + uv + "</td><td>" + v.statut +
+      "</td><td>" + v.intervalle_h + " " + uv + "</td><td>" + v.heures_restantes + " " + uv + "</td><td>" +
+      "<span class='bdg " + clsV + "'>" + v.statut + "</span>" +
       (v.note ? " (" + v.note + ")" : "") + "</td></tr>";
   });
   var pgVid = {n: 0};
@@ -501,6 +602,52 @@ if (M.pannes && M.pannes.length) {
       tranche(lignesPan, pgPan).join("") + "</tbody></table>" + navHtml("navPan", pgPan, lignesPan.length);
   };
   rendrePan();
+}
+
+// Journal des pannes : immobilisations en cours + historique
+if (M.pannesJournal && M.pannesJournal.length) {
+  document.getElementById("secImmo").style.display = "";
+  var journ = M.pannesJournal.slice().sort(function(a, b){
+    if (a.en_cours !== b.en_cours) return a.en_cours ? -1 : 1;
+    return a.date < b.date ? 1 : (a.date > b.date ? -1 : 0);
+  });
+  var nCours = journ.filter(function(p){ return p.en_cours; }).length;
+  var jCum = 0;
+  journ.forEach(function(p){ if (p.en_cours && p.jours_immo != null) jCum += p.jours_immo; });
+  document.getElementById("immoKpi").textContent =
+    nCours + " immobilisation(s) en cours - " + jCum + " jour(s) d'immobilisation cumules sur les pannes ouvertes";
+  var lignesJ = journ.map(function(p){
+    var badge = !p.valide ? "<span class='bdg bAmbre'>a revoir</span>"
+      : p.en_cours ? "<span class='bdg bCours'>EN COURS</span>"
+      : "<span class='bdg bOk'>terminee</span>";
+    return "<tr><td>" + p.date + "</td><td>" + p.code_engin + "</td><td>" + p.type_panne +
+      "</td><td>" + (p.description || "") + "</td><td>" + (p.ot || "") + "</td><td>" +
+      (p.duree_arret_h != null ? p.duree_arret_h : "") + "</td><td>" +
+      (p.remise_en_marche || "-") + "</td><td><b>" + (p.jours_immo != null ? p.jours_immo : "") + "</b></td><td>" +
+      badge + "</td></tr>";
+  });
+  var pgJ = {n: 0};
+  window.navJ = function(d){ pgJ.n += d; rendreJ(); };
+  window.rendreJ = function(){
+    document.getElementById("journal").innerHTML =
+      "<table><thead><tr><th>Date panne</th><th>Engin</th><th>Type</th><th>Description</th><th>N OT</th>" +
+      "<th>Arret (h)</th><th>Remise en marche</th><th>Jours immo.</th><th>Statut</th></tr></thead><tbody>" +
+      tranche(lignesJ, pgJ).join("") + "</tbody></table>" + navHtml("navJ", pgJ, lignesJ.length);
+  };
+  rendreJ();
+}
+
+// Registre des changements de compteur
+if (M.changements && M.changements.length) {
+  document.getElementById("secChg").style.display = "";
+  var lignesC = M.changements.map(function(c){
+    return "<tr><td>" + c.date + "</td><td>" + c.code_engin + "</td><td>" +
+      c.ancien_compteur + "</td><td>" + c.nouveau_compteur + "</td><td>" +
+      (c.remarque || "") + "</td></tr>";
+  });
+  document.getElementById("chg").innerHTML =
+    "<table><thead><tr><th>Date</th><th>Engin</th><th>Ancien compteur</th><th>Nouveau compteur</th><th>Remarque</th></tr></thead><tbody>" +
+    lignesC.join("") + "</tbody></table>";
 }
 </script>
 </body>
