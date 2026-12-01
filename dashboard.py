@@ -18,7 +18,8 @@ _MOIS = ["", "janvier", "fevrier", "mars", "avril", "mai", "juin",
 
 
 def _modele(analyse, vidanges=None, pannes=None, demo=False,
-            pannes_journal=None, changements=None):
+            pannes_journal=None, changements=None,
+            mois_pages=None, mois_courant=None):
     s_engins = []
     for e in analyse["engins"]:
         jours = []
@@ -39,8 +40,12 @@ def _modele(analyse, vidanges=None, pannes=None, demo=False,
         })
     return {
         "chantier": analyse.get("chantier", ""),
+        "annee": analyse.get("annee"),
+        "mois": analyse.get("mois"),
         "periode": ("%s %s" % (_MOIS[analyse["mois"]], analyse["annee"])
                     if analyse.get("mois") and analyse.get("annee") else ""),
+        "moisPages": mois_pages,
+        "moisCourant": mois_courant,
         "source": analyse.get("source", ""),
         "demo": bool(demo),
         "engins": s_engins,
@@ -53,10 +58,11 @@ def _modele(analyse, vidanges=None, pannes=None, demo=False,
 
 
 def generer_dashboard(analyse, chemin_sortie, vidanges=None, pannes=None,
-                      demo=False, pannes_journal=None, changements=None):
+                      demo=False, pannes_journal=None, changements=None,
+                      mois_pages=None, mois_courant=None):
     from pointage_import import synthese
     modele = _modele(analyse, vidanges, pannes, demo,
-                     pannes_journal, changements)
+                     pannes_journal, changements, mois_pages, mois_courant)
     kpis = synthese(analyse)
     donnees = json.dumps({"m": modele, "k": kpis}, ensure_ascii=False)
     page = _GABARIT.replace("__DONNEES__", donnees)
@@ -149,6 +155,8 @@ select option{background:#0e1424;color:#e8edf7}
 .bRouge{background:#7f1d1d;color:#fecaca;border:1px solid var(--bad)}
 .bAmbre{background:#713f12;color:#fde68a;border:1px solid var(--warn)}
 .colsta{font-size:11px;color:var(--doux)}
+.thdim{color:var(--accent);font-weight:700}
+thead th{line-height:1.15}
 .fiche{position:fixed;right:18px;bottom:18px;z-index:5;background:#111a30;border:1px solid var(--accent);border-radius:12px;padding:14px 16px;min-width:230px;box-shadow:0 10px 34px rgba(2,6,23,.65)}
 .fiche h3{font-size:14px;margin-bottom:6px;color:#fff}
 .fiche .fl{display:flex;justify-content:space-between;gap:14px;font-size:12px;padding:2px 0;color:var(--doux)}
@@ -188,6 +196,7 @@ select,.filtres input,select option{background:#0e1424;color:#e8edf7;border-colo
   <div class="owner-name">Rachid Fadili</div>
   <h1>Suivi de parc engins</h1>
   <span class="sous" id="periode"></span>
+  <select id="selMois" style="display:none" title="Historique des mois"></select>
   <span class="badge-demo" id="demo" style="display:none">JEU DE DONNEES GENERE</span>
   <div class="note">Projet personnel de Rachid Fadili (rachidfadili2002@outlook.com) - concu a partir de son experience terrain dans le suivi d'engins de chantier.</div>
 </header>
@@ -214,7 +223,7 @@ select,.filtres input,select option{background:#0e1424;color:#e8edf7;border-colo
     <span class="compte" id="fCompte"></span>
   </div>
   <div id="grille"></div>
-  <div class="note">Cliquer une cellule : fiche du jour (date, engin, etat, compteur). Survoler : compteur, heures calculees et motif de signalement. Les heures = compteur du jour - compteur du jour precedent.</div>
+  <div class="note">Cliquer une cellule : fiche du jour (date, engin, etat, compteur). Survoler : compteur, heures calculees et motif de signalement. Les heures = compteur du jour - compteur du jour precedent. Colonnes = dates reelles du mois entier, dimanches marques en bleu ; les jours sans releve restent vides.</div>
   <div id="ficheJour" style="display:none"></div>
 </div>
 
@@ -293,10 +302,27 @@ function navHtml(nom, page, total) {
 }
 var COUL = {"1":"#16a34a","2":"#0284c7","P":"#dc2626","E":"#eab308","SB":"#3DA5D9","F":"#94a3b8","A":"#8b5cf6","D":"#6d28d9","CP":"#111827"};
 
-if (!M.demo) document.getElementById("periode").textContent =
+document.getElementById("periode").textContent =
   (M.chantier ? M.chantier + " - " : "") + (M.periode || "") +
-  (M.source ? " (source : " + M.source + ")" : "");
+  (!M.demo && M.source ? " (source : " + M.source + ")" : "");
 if (M.demo) document.getElementById("demo").style.display = "";
+
+// Selecteur de mois (historique) : chaque mois est une page generee
+var MOIS_NOMS = ["", "janvier", "fevrier", "mars", "avril", "mai", "juin",
+  "juillet", "aout", "septembre", "octobre", "novembre", "decembre"];
+if (M.moisPages && M.moisPages.length > 1) {
+  var sel = document.getElementById("selMois");
+  sel.style.display = "";
+  M.moisPages.forEach(function(p){
+    var o = document.createElement("option");
+    var a = parseInt(p.cle.slice(0, 4), 10), m = parseInt(p.cle.slice(5, 7), 10);
+    o.value = p.fichier;
+    o.textContent = MOIS_NOMS[m] + " " + a;
+    if (p.cle === M.moisCourant) o.selected = true;
+    sel.appendChild(o);
+  });
+  sel.onchange = function(){ if (sel.value) location.href = sel.value; };
+}
 
 var kpis = [
   [K.nb_engins, "engins suivis"],
@@ -341,13 +367,23 @@ function enginsFiltres(){
   });
 }
 
-// Grille
+// Grille : tout le mois calendaire, dates reelles avec jour de semaine
 var maxJ = 0;
-M.engins.forEach(function(e){ e.jours.forEach(function(j){ if (j.j > maxJ) maxJ = j.j; }); });
+if (M.annee && M.mois) maxJ = new Date(M.annee, M.mois, 0).getDate();
+if (!maxJ) M.engins.forEach(function(e){ e.jours.forEach(function(j){ if (j.j > maxJ) maxJ = j.j; }); });
+var JSem = ["lu", "ma", "me", "je", "ve", "sa", "di"];
+function jourSemaine(d){
+  if (!M.annee || !M.mois) return -1;
+  return new Date(M.annee, M.mois - 1, d).getDay();  // 0 = dimanche
+}
 function dessinerGrille(liste){
 var colsEtat = ["1","2","P","E","SB","F"];
 var html = "<table><thead><tr><th class='codecol'>Engin</th>";
-for (var d = 1; d <= maxJ; d++) html += "<th>" + d + "</th>";
+for (var d = 1; d <= maxJ; d++) {
+  var wd = jourSemaine(d);
+  html += "<th" + (wd === 0 ? " class='thdim'" : "") + ">" +
+    (wd >= 0 ? JSem[(wd + 6) % 7] + "<br>" : "") + d + "</th>";
+}
 colsEtat.forEach(function(k){ html += "<th>" + k + "</th>"; });
 html += "<th>J</th><th>%util</th><th>Total</th></tr></thead><tbody>";
 liste.forEach(function(e){
