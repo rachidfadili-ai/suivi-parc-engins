@@ -591,16 +591,29 @@ def main():
     print(f"Rapports CSV ecrits dans {sortie}/")
 
     from dashboard import generer_dashboard
-    analyse_demo = _modele_depuis_csv(resultats, config)
+    par_mois = {}
+    for r in resultats:
+        par_mois.setdefault(r["date"][:7], []).append(r)
+    cles = sorted(par_mois)
+    pages = [{"cle": c, "fichier": "dashboard-%s.html" % c} for c in cles]
+    if pages:
+        pages[-1]["fichier"] = "dashboard.html"   # mois courant = accueil
     journal = journal_pannes(pannes, resultats)
     n_cours = sum(1 for p in journal if p["en_cours"])
-    generer_dashboard(analyse_demo, sortie / "dashboard.html",
-                      vidanges=vid, pannes=pannes_detail,
-                      pannes_journal=journal, changements=changements,
-                      demo=True)
+    for pg in pages:
+        est_courant = pg["fichier"] == "dashboard.html"
+        analyse_m = _modele_depuis_csv(par_mois[pg["cle"]], config)
+        generer_dashboard(analyse_m, sortie / pg["fichier"],
+                          vidanges=vid if est_courant else None,
+                          pannes=pannes_detail if est_courant else None,
+                          pannes_journal=journal if est_courant else None,
+                          changements=changements if est_courant else None,
+                          demo=True,
+                          mois_pages=pages, mois_courant=pg["cle"])
     print(f"{n_cours} immobilisation(s) en cours sur {len(journal)} pannes au journal")
     if changements:
         print(f"{len(changements)} changement(s) de compteur au registre")
+    print("Pages mensuelles : " + ", ".join(p["fichier"] for p in pages))
     print(f"Tableau de bord : {sortie / 'dashboard.html'}")
 
 
